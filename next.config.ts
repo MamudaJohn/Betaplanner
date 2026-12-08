@@ -1,7 +1,6 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  allowedDevOrigins: ["192.168.1.2"],
   experimental: {
     serverActions: {
       // Property photograph and article image uploads can be several MB each;
