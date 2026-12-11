@@ -22,6 +22,7 @@ const defaults = {
 
   "media.cleanup": [],
   "staff.manage": [],
+  "settings.read": [],
   "settings.manage": [],
 } satisfies Record<string, string[]>;
 
@@ -71,7 +72,7 @@ export async function permissionsFor(user: {
 
     if (level === "owner") return true;
 
-    // Company information can only be changed by the Owner.
+    if (permission === "settings.read") return level === "admin";
     if (permission === "settings.manage") return false;
 
     if (level === "admin") return true;

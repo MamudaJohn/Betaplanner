@@ -1,0 +1,1 @@
+import{env as e}from"cloudflare:workers";var t=`force-dynamic`;async function n(){try{let t=(await e.DB.prepare(`SELECT 1 AS ok`).first())?.ok===1;return Response.json({ok:t},{status:t?200:503})}catch{return Response.json({ok:!1},{status:503})}}export{n as GET,t as dynamic};

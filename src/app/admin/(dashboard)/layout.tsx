@@ -26,7 +26,7 @@ export default async function AdminDashboardLayout({ children }: { children: Rea
     can("pricing.manage") &&
       "/admin/packages",
 
-    can("settings.manage") &&
+    can("settings.read") &&
       "/admin/settings",
 
     can("audit.read") &&

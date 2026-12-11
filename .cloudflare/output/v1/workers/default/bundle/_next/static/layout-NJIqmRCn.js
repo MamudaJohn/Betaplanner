@@ -1,0 +1,1 @@
+import{n as e}from"./admin-gate-wmg9YSY7.js";var t=`force-dynamic`;async function n({children:t}){return await e(),t}export{n as default,t as dynamic};

@@ -2,7 +2,7 @@ import { env } from "cloudflare:workers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-
+import { transferOwnership } from "@/lib/actions/transfer-ownership";
 import { canAssignRole, type StaffRole } from "@/lib/staff-policy";
 import { editablePermissions, requireStaff } from "@/lib/access";
 import { hashPassword, verifyPassword } from "@/lib/auth";
@@ -394,6 +394,14 @@ export default async function StaffPage({
     }>(),
   ]);
 
+  const successors = staff.results.filter(
+    member =>
+      member.id !== user.id &&
+      member.enabled === 1 &&
+      choices.some(role => role === member.level),
+  );
+
+
   const card = "min-w-0 space-y-3 rounded-xl border bg-white p-5";
   const btn = "rounded bg-ink px-4 py-2 text-white";
 
@@ -521,6 +529,74 @@ export default async function StaffPage({
             )}
         </details>
       ))}
+            {actorLevel === "owner" && (
+        <details className={card}>
+          <summary className="cursor-pointer font-semibold">
+            Transfer ownership
+          </summary>
+
+          {successors.length === 0 ? (
+            <p className="text-sm">
+              Add or enable a staff member before transferring ownership.
+            </p>
+          ) : (
+            <form action={transferOwnership} className="space-y-4">
+              <p className="text-sm">
+                The selected person will become the sole Owner. You will become
+                an Admin. Both of you will need to sign in again.
+              </p>
+
+              <label className="block space-y-1">
+                <span>New Owner</span>
+                <select
+                  className={input}
+                  name="successor"
+                  defaultValue=""
+                  required
+                >
+                  <option value="" disabled>
+                    Choose a staff member
+                  </option>
+                  {successors.map(member => (
+                    <option key={member.id} value={member.id}>
+                      {member.name} — {member.email}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block space-y-1">
+                <span>Your current password</span>
+                <input
+                  className={input}
+                  type="password"
+                  name="currentPassword"
+                  autoComplete="current-password"
+                  required
+                />
+              </label>
+
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  className="mt-1"
+                  type="checkbox"
+                  name="confirmed"
+                  value="yes"
+                  required
+                />
+                <span>
+                  I have confirmed this person can sign in through Cloudflare
+                  Access, and I want to transfer ownership to them.
+                </span>
+              </label>
+
+              <button className={btn} type="submit">
+                Transfer ownership
+              </button>
+            </form>
+          )}
+        </details>
+      )}
     </section>
   );
 }
