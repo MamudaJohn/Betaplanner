@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import type { ActionState } from "@/lib/validation";
 import { FormAlert, TextField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
+import { NewPasswordFields } from "./password-fields";
 
 type ResetAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -15,23 +16,7 @@ export function ResetForm({ action, token }: { action: ResetAction; token: strin
     <form action={formAction} className="space-y-5" noValidate>
       {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
       <input type="hidden" name="token" value={token} />
-      <TextField
-        label="New password"
-        name="password"
-        type="password"
-        autoComplete="new-password"
-        required
-        hint="At least 8 characters"
-        error={issues?.password}
-      />
-      <TextField
-        label="Confirm new password"
-        name="confirmPassword"
-        type="password"
-        autoComplete="new-password"
-        required
-        error={issues?.confirmPassword}
-      />
+      <NewPasswordFields mode="reset" issues={issues} />
       <SubmitButton pendingText="Updating…" size="lg" className="w-full">
         Update password
       </SubmitButton>

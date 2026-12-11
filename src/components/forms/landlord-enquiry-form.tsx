@@ -6,6 +6,8 @@ import type { Package } from "@/db/schema";
 import { FormAlert, SelectField, TextField, TextareaField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { CheckCircleIcon } from "@/components/icons";
+import { CharacterCount, FieldErrorLinks } from "@/components/form-feedback";
+
 
 type LandlordAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -39,8 +41,12 @@ export function LandlordEnquiryForm({
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
-      {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
-
+      {state && !state.ok && (
+        <FormAlert>
+          {state.error}
+          <FieldErrorLinks issues={issues} />
+        </FormAlert>
+      )}
       <input
         type="text"
         name="website"
@@ -73,6 +79,7 @@ export function LandlordEnquiryForm({
         <TextField
           label="Property postcode"
           name="postcode"
+          hint="Enter a UK postcode, for example SW1A 1AA."
           placeholder="e.g. E2 8AA"
           autoComplete="postal-code"
           required
@@ -118,8 +125,10 @@ export function LandlordEnquiryForm({
         label="Anything we should know? (optional)"
         name="message"
         rows={4}
+        hint="Optional. Up to 2,000 characters."
         error={issues?.message}
       />
+      <CharacterCount name="message" max={2000} />
       <SubmitButton pendingText="Sending…">Request a quote</SubmitButton>
       <p className="text-xs leading-relaxed text-muted">
         We store enquiry details securely and retain them for 24 months, in line with our{" "}

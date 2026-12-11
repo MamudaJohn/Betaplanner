@@ -9,6 +9,7 @@ import type { ActionState } from "@/lib/validation";
 import { PROPERTY_TYPES } from "@/lib/constants";
 import {  CheckboxField,  FormAlert,  SelectField,  TextField,  TextareaField,} from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
+import { FieldErrorLinks } from "../form-feedback";
 
 type PropertyAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -40,8 +41,12 @@ export function PropertyForm({
 
   return (
     <form action={formAction} className="space-y-6" noValidate>
-      {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
-
+      {state && !state.ok && (
+        <FormAlert>
+          {state.error}
+          <FieldErrorLinks issues={issues} />
+        </FormAlert>
+      )}
       {/* Hidden listing status - always rent */}
       <input type="hidden" name="listingStatus" value="rent" />
 
@@ -85,6 +90,7 @@ export function PropertyForm({
         <SelectField
           label="Property type"
           name="propertyType"
+          hint="Optional"
           required
           defaultValue={property?.propertyType ?? ""}
           placeholder="Choose a type"

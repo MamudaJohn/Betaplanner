@@ -4,6 +4,7 @@ import { useActionState } from "react";
 import type { ActionState } from "@/lib/validation";
 import { FormAlert, TextField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
+import { PasswordField } from "./password-fields";
 
 type LoginAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -22,12 +23,10 @@ export function LoginForm({ action }: { action: LoginAction }) {
         required
         error={issues?.email}
       />
-      <TextField
+      <PasswordField
         label="Password"
         name="password"
-        type="password"
         autoComplete="current-password"
-        required
         error={issues?.password}
       />
       <SubmitButton pendingText="Signing in…" size="lg" className="w-full">

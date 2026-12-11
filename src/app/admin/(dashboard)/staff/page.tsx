@@ -7,6 +7,7 @@ import { canAssignRole, type StaffRole } from "@/lib/staff-policy";
 import { editablePermissions, requireStaff } from "@/lib/access";
 import { hashPassword, verifyPassword } from "@/lib/auth";
 import { auditLog } from "@/lib/audit";
+import {  NewPasswordFields,  PasswordField,} from "@/components/admin/password-fields";
 
 export const dynamic = "force-dynamic";
 
@@ -296,39 +297,16 @@ async function manage(form: FormData) {
 const input = "min-w-0 w-full rounded border p-2";
 
 function Passwords() {
-  return (
-    <>
-      <input
-        className={input}
-        type="password"
-        name="password"
-        placeholder="New staff password (15+ characters)"
-        autoComplete="new-password"
-        minLength={15}
-        required
-      />
-
-      <input
-        className={input}
-        type="password"
-        name="confirm"
-        placeholder="Repeat new password"
-        autoComplete="new-password"
-        required
-      />
-    </>
-  );
+  return <NewPasswordFields mode="staff" />;
 }
 
 function ConfirmOwner() {
   return (
-    <input
-      className={input}
-      type="password"
+    <PasswordField
+      label="Your current password"
       name="ownerPassword"
-      placeholder="Your current password"
       autoComplete="current-password"
-      required
+      hint="Enter your own password to confirm this staff action."
     />
   );
 }
@@ -565,16 +543,12 @@ export default async function StaffPage({
                 </select>
               </label>
 
-              <label className="block space-y-1">
-                <span>Your current password</span>
-                <input
-                  className={input}
-                  type="password"
-                  name="currentPassword"
-                  autoComplete="current-password"
-                  required
-                />
-              </label>
+              <PasswordField
+                label="Your current password"
+                name="currentPassword"
+                autoComplete="current-password"
+                hint="Enter your own password to confirm the ownership transfer."
+              />
 
               <label className="flex items-start gap-2 text-sm">
                 <input

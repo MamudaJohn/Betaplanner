@@ -6,6 +6,7 @@ import type { AgencySettings } from "@/db/schema";
 import type { ActionState } from "@/lib/validation";
 import { FormAlert, TextField, TextareaField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
+import { FieldErrorLinks } from "../form-feedback";
 
 type SettingsAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -28,8 +29,12 @@ export function SettingsForm({
 
   return (
     <form action={formAction} className="space-y-6" noValidate>
-      {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
-
+      {state && !state.ok && (
+        <FormAlert>
+          {state.error}
+          <FieldErrorLinks issues={issues} />
+        </FormAlert>
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
         <TextField
           label="Agency name"

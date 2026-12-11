@@ -5,6 +5,7 @@ import type { ActionState } from "@/lib/validation";
 import { FormAlert, TextField, TextareaField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { CheckCircleIcon } from "@/components/icons";
+import { FieldErrorLinks } from "../form-feedback";
 
 type ViewingAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -36,8 +37,12 @@ export function ViewingEnquiryForm({
 
   return (
     <form action={formAction} className="space-y-4" noValidate>
-      {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
-
+      {state && !state.ok && (
+          <FormAlert>
+            {state.error}
+            <FieldErrorLinks issues={issues} />
+          </FormAlert>
+        )}
       <input type="hidden" name="propertyId" value={propertyId} />
       <input type="hidden" name="propertyReference" value={propertyReference} />
       <input
@@ -77,6 +82,7 @@ export function ViewingEnquiryForm({
       <TextareaField
         label="Message"
         name="message"
+        hint="Write about your viewing enquiry."
         rows={3}
         placeholder="Anything we should know before the viewing?"
         required

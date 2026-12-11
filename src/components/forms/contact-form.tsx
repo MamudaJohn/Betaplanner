@@ -5,6 +5,7 @@ import type { ActionState } from "@/lib/validation";
 import { FormAlert, SelectField, TextField, TextareaField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { CheckCircleIcon } from "@/components/icons";
+import { FieldErrorLinks } from "../form-feedback";
 
 type ContactAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -28,8 +29,12 @@ export function ContactForm({ action }: { action: ContactAction }) {
 
   return (
     <form action={formAction} className="space-y-5" noValidate>
-      {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
-
+      {state && !state.ok && (
+        <FormAlert>
+          {state.error}
+          <FieldErrorLinks issues={issues} />
+        </FormAlert>
+      )}
       {/* Honeypot — hidden from users, filled by bots */}
       <input
         type="text"
@@ -59,7 +64,7 @@ export function ContactForm({ action }: { action: ContactAction }) {
       </div>
       <div className="grid gap-5 sm:grid-cols-2">
         <TextField
-          label="Phone number"
+          label="Phone number (Optional)"
           name="phone"
           type="tel"
           autoComplete="tel"
@@ -87,6 +92,7 @@ export function ContactForm({ action }: { action: ContactAction }) {
       <TextareaField
         label="Your message"
         name="message"
+        hint="Write at least 10 characters."
         rows={5}
         required
         error={issues?.message}

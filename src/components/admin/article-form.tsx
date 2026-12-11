@@ -9,7 +9,7 @@ import { ARTICLE_CATEGORIES } from "@/lib/constants";
 import { FormAlert, SelectField, TextField, TextareaField } from "@/components/ui";
 import { SubmitButton } from "@/components/submit-button";
 import { PhotoEditor } from "./photo-editor";
-
+import { CharacterCount, FieldErrorLinks } from "@/components/form-feedback";
 
 type ArticleAction = (prev: ActionState, formData: FormData) => Promise<ActionState>;
 
@@ -32,8 +32,12 @@ export function ArticleForm({
 
   return (
     <form action={formAction} className="space-y-6" noValidate>
-      {state && !state.ok ? <FormAlert>{state.error}</FormAlert> : null}
-
+      {state && !state.ok && (
+        <FormAlert>
+          {state.error}
+          <FieldErrorLinks issues={issues} />
+        </FormAlert>
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
         <TextField
           label="Headline"
@@ -79,9 +83,10 @@ export function ArticleForm({
         name="excerpt"
         rows={2}
         defaultValue={article?.excerpt ?? ""}
-        hint="A short summary shown on listing cards and search results"
+        hint="Optional. Up to 300 characters. Shown on listing cards and in search results."
         error={issues?.excerpt}
       />
+      <CharacterCount name="excerpt" max={300} />
 
       <TextareaField
         label="Article body"
@@ -102,6 +107,9 @@ export function ArticleForm({
           error={issues?.featuredImage}
         />
         <div>
+          <p className="mb-2 text-sm text-muted">
+            Choose a JPEG, PNG or WebP image up to 5 MB.
+          </p>
           <PhotoEditor name="featuredImageFile" limit={1} />
         </div>
       </div>
