@@ -1,1 +1,0 @@
-import{t as e}from"../../vinext-stage-runtime~0virtual_vinext-response-stage~0virtual_vinext-rsc-entry~page~page~pag~np7i2zmt-6wKvTXlQ.js";var t=e();function n({children:e}){return(0,t.jsxs)(`div`,{children:[(0,t.jsx)(`main`,{children:e}),(0,t.jsx)(`footer`,{children:`sync footer`})]})}export{n as default};

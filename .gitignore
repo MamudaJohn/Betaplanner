@@ -12,3 +12,8 @@ Agents.md
 DEPLOYMENT.md
 drizzle.config.json
 
+
+# Generated Cloudflare and vinext output
+/.cloudflare/
+/.vinext/
+/dist/

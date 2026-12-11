@@ -1,1 +1,0 @@
-import{a as e}from"../../vinext-stage-runtime~0virtual_vinext-response-stage~0virtual_vinext-rsc-entry~cache-callabl~ikgvxmq0-qfe4qWYz.js";var t=e(()=>{throw Error(`Unexpectedly client reference export 'ArticleForm' is called on server`)},`2eb14707d7e6`,`ArticleForm`);export{t};

@@ -8,6 +8,8 @@ import { Flash } from "@/components/admin/flash";
 import { Badge, Card } from "@/components/ui";
 import { Button } from "@/components/ui";
 import { requireStaff } from "src/lib/access";
+import { SpecialistDashboard } from "@/components/admin/specialist-dashboard";
+
 
 export const dynamic = "force-dynamic";
 
@@ -61,24 +63,17 @@ export default async function AdminDashboard({
   searchParams: SearchParams;
 }) {
   const params = await searchParams;
-  const { user, can } = await requireStaff();
+  const { user, can, level } = await requireStaff();
 
-  if (
-    !can("properties.read") ||
-    !can("articles.read") ||
-    !can("enquiries.read") ||
-    !can("pricing.manage")
-  ) {
+  if (level !== "owner" && level !== "admin") {
     return (
-      <section className="space-y-4">
-        <h1 className="text-2xl font-semibold">
-          Welcome, {user.name}
-        </h1>
-
-        <p>
-          Choose an authorised section from the menu.
-        </p>
-      </section>
+      <>
+        <Flash searchParams={params} />
+        <SpecialistDashboard
+          name={user.name.split(" ")[0]}
+          can={can}
+        />
+      </>
     );
   }
 

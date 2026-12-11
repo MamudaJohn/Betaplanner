@@ -1,1 +1,0 @@
-import{r as e}from"./B0PXqnjO.js";var t=e();function n({action:e,message:n,children:r,className:i}){return(0,t.jsx)(`form`,{action:e,onSubmit:e=>{window.confirm(n)||e.preventDefault()},children:(0,t.jsx)(`button`,{type:`submit`,className:i,children:r})})}export{n as t};

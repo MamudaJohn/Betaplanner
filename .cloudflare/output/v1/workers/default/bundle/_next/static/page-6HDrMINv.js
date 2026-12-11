@@ -1,1 +1,0 @@
-import{j as e}from"../../vinext-stage-runtime~0virtual_vinext-response-stage~0virtual_vinext-request-stage-CfRgYRZr.js";import"../../vinext-stage-runtime~0virtual_vinext-response-stage-CToVULGQ.js";var t=`force-dynamic`;async function n(){await new Promise(e=>setTimeout(e,30)),e()}export{n as default,t as dynamic};
