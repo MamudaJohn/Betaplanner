@@ -1,7 +1,6 @@
 import { cache } from "react";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { settings } from "@/db/schema";
+import { db, settings } from "@/db/listings";
 
 /**
  * Returns the singleton agency settings row, creating a default row on first

@@ -12,9 +12,12 @@ export function formatPrice(
   const gbp = new Intl.NumberFormat("en-GB", {
     style: "currency",
     currency: "GBP",
-    maximumFractionDigits: 0,
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: 2,
   }).format(value);
+
   const qualifier = opts?.qualifier ?? "pcm";
+
   return qualifier ? `${gbp} ${qualifier}` : gbp;
 }
 

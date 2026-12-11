@@ -21,7 +21,7 @@ type SendEmailOptions = {
  */
 export async function sendEmail(opts: SendEmailOptions): Promise<SendEmailResult> {
   const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM || "Betaplanner <noreply@betaplanner.co.uk>";
+  const from = process.env.EMAIL_FROM || "beplannerltd <noreply@beplannerltd.com>";
 
   if (!apiKey) {
     console.warn("[email] Delivery skipped because RESEND_API_KEY is missing.");

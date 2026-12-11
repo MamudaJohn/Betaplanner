@@ -28,15 +28,23 @@ const NAV_ITEMS: NavItem[] = [
 ];
 
 const ADMIN_ITEMS: NavItem[] = [
+  { label: "Staff", href: "/admin/staff", icon: ShieldIcon},
+  { label: "Media", href: "/admin/media", icon: DocIcon},
   { label: "Settings", href: "/admin/settings", icon: ShieldIcon },
   { label: "Audit log", href: "/admin/audit", icon: ClockIcon },
 ];
 
 export function AdminSidebar({
   user,
+  allowed,
   logoutAction,
 }: {
-  user: { name: string; email: string; role: string };
+  user: {
+    name: string;
+    email: string;
+    role: string;
+  };
+  allowed: string[];
   logoutAction: () => Promise<void>;
 }) {
   const pathname = usePathname();
@@ -64,7 +72,9 @@ export function AdminSidebar({
 
   const navList = (items: NavItem[]) => (
     <ul className="space-y-1">
-      {items.map((item) => (
+      {items
+        .filter((item) => allowed.includes(item.href))
+        .map((item) => (
         <li key={item.href}>
           <Link
             href={item.href}
@@ -139,7 +149,9 @@ export function AdminSidebar({
 
         <nav aria-label="Admin" className="flex-1 overflow-y-auto px-3 py-4">
           {navList(NAV_ITEMS)}
-          {user.role === "admin" ? (
+          {ADMIN_ITEMS.some(
+            (item) => allowed.includes(item.href),
+          ) ? (
             <>
               <p className="mb-2 mt-6 px-3 text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-white/40">
                 Administration

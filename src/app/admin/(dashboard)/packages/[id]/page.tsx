@@ -1,14 +1,13 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { packages } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, packages } from "@/db/listings";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
 import { Card } from "@/components/ui";
 import { PackageForm } from "@/components/admin/package-form";
 import { upsertPackageAction } from "@/lib/actions/admin-packages";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +26,7 @@ export default async function EditPackagePage({
   params: Params;
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("pricing.manage");
   const { id } = await params;
   const sp = await searchParams;
 

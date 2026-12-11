@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Card } from "@/components/ui";
 import { ArticleForm } from "@/components/admin/article-form";
 import { upsertArticleAction } from "@/lib/actions/admin-articles";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NewArticlePage() {
-  await requireUser();
+  await requirePermission("articles.read", "articles.write");
 
   return (
     <>

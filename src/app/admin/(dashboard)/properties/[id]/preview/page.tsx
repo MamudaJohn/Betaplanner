@@ -1,13 +1,12 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { properties, propertyImages } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, properties, propertyImages } from "@/db/listings";
 import { getSettings } from "@/lib/settings";
 import { PropertyDetailView } from "@/components/property-detail-view";
 import { Button } from "@/components/ui";
 import type { PropertyWithImages } from "@/components/property-card";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +18,7 @@ export const metadata: Metadata = {
 type Params = Promise<{ id: string }>;
 
 export default async function PropertyPreviewPage({ params }: { params: Params }) {
-  await requireUser();
+  await requirePermission("properties.read");
   const { id } = await params;
 
   const property = await db.query.properties.findFirst({

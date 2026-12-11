@@ -1,6 +1,5 @@
-export const SITE_NAME = "Betaplanner";
-export const SITE_URL =
-  process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.betaplanner.co.uk";
+export const SITE_NAME = "beplannerltd";
+export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://www.beplannerltd.com";
 
 export const NAV_ITEMS = [
   { label: "Home", href: "/" },

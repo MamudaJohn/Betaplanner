@@ -2,8 +2,7 @@
 
 import { headers } from "next/headers";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { enquiries } from "@/db/schema";
+import { db, enquiries } from "@/db/listings";
 import {  contactSchema,  landlordEnquirySchema,  viewingEnquirySchema,  zodIssues,  type ActionState,} from "@/lib/validation";
 import { rateLimit } from "@/lib/rate-limit";
 import { getSettings } from "@/lib/settings";

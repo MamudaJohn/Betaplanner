@@ -1,11 +1,9 @@
 import type { Metadata } from "next";
-import { desc } from "drizzle-orm";
-import { db } from "@/db";
-import { auditLogs } from "@/db/schema";
-import { requireAdmin } from "@/lib/auth";
+import { env } from "cloudflare:workers";
 import { formatDate } from "@/lib/utils";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Badge } from "@/components/ui";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +13,31 @@ export const metadata: Metadata = {
 };
 
 export default async function AdminAuditPage() {
-  await requireAdmin();
+  await requirePermission("audit.read");
 
-  const rows = await db.query.auditLogs.findMany({
-    orderBy: [desc(auditLogs.createdAt)],
-    limit: 100,
-  });
+  const { results: rows } = await env.DB.prepare(`
+    SELECT
+      id,
+      created_at AS createdAt,
+      user_email AS userEmail,
+      action,
+      entity,
+      entity_id AS entityId,
+      details,
+      ip_address AS ipAddress
+    FROM audit_logs
+    ORDER BY created_at DESC
+    LIMIT 100
+  `).all<{
+    id: string;
+    createdAt: number;
+    userEmail: string | null;
+    action: string;
+    entity: string;
+    entityId: string | null;
+    details: string;
+    ipAddress: string | null;
+  }>();
 
   return (
     <>
@@ -64,7 +81,7 @@ export default async function AdminAuditPage() {
               {rows.map((row) => (
                 <tr key={row.id} className="border-b border-line last:border-b-0">
                   <td className="px-4 py-3 text-muted whitespace-nowrap">
-                    {formatDate(row.createdAt)}
+                    {formatDate(new Date(row.createdAt))}
                   </td>
                   <td className="px-4 py-3 text-muted">{row.userEmail ?? "—"}</td>
                   <td className="px-4 py-3">
@@ -80,7 +97,7 @@ export default async function AdminAuditPage() {
                   </td>
                   <td className="px-4 py-3 text-xs text-muted">
                     <pre className="max-w-xs overflow-x-auto whitespace-pre-wrap rounded bg-stone-soft p-2">
-                      {JSON.stringify(row.details)}
+                      {row.details}
                     </pre>
                   </td>
                   <td className="px-4 py-3 text-xs text-muted">{row.ipAddress ?? "—"}</td>

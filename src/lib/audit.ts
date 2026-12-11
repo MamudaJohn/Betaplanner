@@ -1,7 +1,6 @@
 import { headers } from "next/headers";
-import { db } from "@/db";
-import { auditLogs } from "@/db/schema";
 import type { AuthUser } from "./auth";
+import { env } from "cloudflare:workers";
 
 /**
  * Writes an audit record for an administrative action. Failures are logged
@@ -19,15 +18,21 @@ export async function auditLog(
       (await headers()).get("x-forwarded-for")?.split(",")[0]?.trim() ??
       (await headers()).get("x-real-ip") ??
       null;
-    await db.insert(auditLogs).values({
-      userId: user?.id ?? null,
-      userEmail: user?.email ?? null,
+    await env.DB.prepare(`
+      INSERT INTO audit_logs
+        (id, user_id, user_email, action, entity, entity_id, details, ip_address, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).bind(
+      crypto.randomUUID(),
+      user?.id ?? null,
+      user?.email ?? null,
       action,
       entity,
       entityId,
-      details,
-      ipAddress: ip,
-    });
+      JSON.stringify(details),
+      ip,
+      Date.now(),
+    ).run();
   } catch (err) {
     console.error("Failed to write audit log", err);
   }

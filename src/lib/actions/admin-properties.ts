@@ -3,13 +3,10 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { and, asc, eq, or, sql } from "drizzle-orm";
-import fs from "node:fs/promises";
-import path from "node:path";
-import crypto from "node:crypto";
-import { db } from "@/db";
-import { properties, propertyImages } from "@/db/schema";
+import {  uploadAndSaveImage,  deleteImage,  isAllowedExternalImageUrl,} from "@/lib/storage";
+import { db, properties, propertyImages } from "@/db/listings";
 import { propertySchema, zodIssues, type ActionState } from "@/lib/validation";
-import { requireUser } from "@/lib/auth";
+import {  requirePermission,  requirePhotoEdit,} from "@/lib/access";
 import { auditLog } from "@/lib/audit";
 import { slugify, sniffImageExtension, toLines } from "@/lib/utils";
 
@@ -51,7 +48,10 @@ export async function upsertPropertyAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "properties.read",
+    "properties.write",
+  );
   const parsed = parsePropertyForm(formData);
   if (!parsed.success) {
     return {
@@ -61,6 +61,10 @@ export async function upsertPropertyAction(
     };
   }
   const data = parsed.data;
+
+  if (data.availability !== "draft") {
+    await requirePermission("properties.publish");
+  }
 
   const conflicts = await db
     .select({ id: properties.id })
@@ -82,7 +86,12 @@ export async function upsertPropertyAction(
     if (!existing) {
       return { ok: false, error: "Property not found." };
     }
-    await db
+
+    if (existing.availability !== "draft") {
+      await requirePermission("properties.publish");
+    }
+
+    const [updated] = await db
       .update(properties)
       .set({
         ...data,
@@ -96,7 +105,24 @@ export async function upsertPropertyAction(
             : existing.publishedAt,
         updatedAt: new Date(),
       })
-      .where(eq(properties.id, id));
+      .where(
+        and(
+          eq(properties.id, id),
+          eq(properties.updatedAt, existing.updatedAt),
+          eq(properties.availability, existing.availability),
+        ),
+      )
+      .returning({ id: properties.id });
+
+      if (!updated) {
+        return {
+          ok: false,
+          error:
+            "This property changed while you were saving. Refresh and try again.",
+        };
+      }
+
+
     await auditLog(user, "property.update", "property", id, {
       reference: data.reference,
       availability: data.availability,
@@ -111,6 +137,15 @@ export async function upsertPropertyAction(
     };
   }
 
+  const rawUrls = toLines(formData.get("initialImageUrls"));
+
+  if (rawUrls.some((url) => !isAllowedExternalImageUrl(url))) {
+    return {
+      ok: false,
+      error:
+        "Please use valid external HTTPS image URLs or upload photographs directly.",
+    };
+  }
   const initialFiles = formData.getAll("initialImages")
     .filter((file): file is File => file instanceof File && file.size > 0);
 
@@ -131,7 +166,7 @@ export async function upsertPropertyAction(
       return { ok: false, error: `${file.name} is not a supported image.` };
     }
 
-    checked.push({ file, buffer, ext });
+    checked.push({ file, buffer });
   }
 
 
@@ -149,10 +184,10 @@ export async function upsertPropertyAction(
     .returning();
 
   // If initial image URLs or files were submitted with the creation form:
-  const rawUrls = toLines(formData.get("initialImageUrls"));
+  
   let sortOrder = 0;
   for (const url of rawUrls) {
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/")) {
+    if (isAllowedExternalImageUrl(url)) {
       await db.insert(propertyImages).values({
         propertyId: row.id,
         url,
@@ -163,44 +198,24 @@ export async function upsertPropertyAction(
     }
   }
 
-  // Also process any direct initial file uploads:
-  // const initialFiles = formData
-  //   .getAll("initialImages")
-  //   .filter((f): f is File => f instanceof File && f.size > 0);
-  // if (initialFiles.length > 0) {
-  //   const dir = path.join(process.cwd(), "uploads", "properties");
-  //   await fs.mkdir(dir, { recursive: true });
-  //   for (const file of initialFiles.slice(0, 10)) {
-  //     if (file.size <= MAX_IMAGE_BYTES) {
-  //       const buffer = Buffer.from(await file.arrayBuffer());
-  //       const ext = sniffImageExtension(buffer, file.name, file.type) || "jpg";
-  //       const name = `${row.id}-${crypto.randomUUID()}.${ext}`;
-  //       await fs.writeFile(path.join(dir, name), buffer);
-  //       await db.insert(propertyImages).values({
-  //         propertyId: row.id,
-  //         url: `/api/uploads/properties/${name}`,
-  //         altText: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "),
-  //         sortOrder: sortOrder++,
-  //         isMain: sortOrder === 1,
-  //       });
-  //     }
-  //   }
-  // }
+
   if (checked.length) {
-    const dir = path.join(process.cwd(), "uploads", "properties");
-    await fs.mkdir(dir, { recursive: true });
-
-    for (const { file, buffer, ext } of checked) {
-      const name = `${row.id}-${crypto.randomUUID()}.${ext}`;
-      await fs.writeFile(path.join(dir, name), buffer);
-
-      await db.insert(propertyImages).values({
-        propertyId: row.id,
-        url: `/api/uploads/properties/${name}`,
-        altText: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "),
-        sortOrder,
-        isMain: sortOrder === 0,
-      });
+    for (const { file, buffer } of checked) {
+      await uploadAndSaveImage(
+        "properties",
+        buffer,
+        async (imageUrl) => {
+          await db.insert(propertyImages).values({
+            propertyId: row.id,
+            url: imageUrl,
+            altText: file.name
+              .replace(/\.[^.]+$/, "")
+              .replace(/[-_]+/g, " "),
+            sortOrder,
+            isMain: sortOrder === 0,
+          });
+        },
+      );
 
       sortOrder += 1;
     }
@@ -223,7 +238,10 @@ export async function setPropertyAvailabilityAction(
   propertyId: string,
   availability: Availability,
 ): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "properties.read",
+    "properties.publish",
+  );
   const existing = await db.query.properties.findFirst({
     where: eq(properties.id, propertyId),
   });
@@ -254,7 +272,10 @@ export async function setPropertyAvailabilityAction(
 }
 
 export async function deletePropertyAction(propertyId: string): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "properties.read",
+    "properties.delete",
+  );
   const existing = await db.query.properties.findFirst({
     where: eq(properties.id, propertyId),
     with: { images: true },
@@ -264,13 +285,13 @@ export async function deletePropertyAction(propertyId: string): Promise<void> {
   await db.delete(properties).where(eq(properties.id, propertyId));
 
   for (const img of existing.images) {
-    if (img.url.startsWith("/api/uploads/")) {
-      const name = img.url.split("/").pop();
-      if (name) {
-        await fs
-          .unlink(path.join(process.cwd(), "uploads", "properties", name))
-          .catch(() => {});
-      }
+    try {
+      await deleteImage("properties", img.url);
+    } catch (error) {
+      console.error(
+        "[media] Failed to delete property image",
+        error,
+      );
     }
   }
 
@@ -285,7 +306,10 @@ export async function uploadPropertyImagesAction(
   propertyIdOrFormData: string | FormData,
   maybeFormData?: FormData,
 ): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+  "properties.read",
+  "properties.write",
+);
   const formData =
     maybeFormData instanceof FormData
       ? maybeFormData
@@ -306,6 +330,8 @@ export async function uploadPropertyImagesAction(
   });
   if (!existing) redirect("/admin/properties");
 
+  await requirePhotoEdit(propertyId);
+
   const files = formData
     .getAll("images")
     .filter((f): f is File => f instanceof File && f.size > 0);
@@ -315,14 +341,20 @@ export async function uploadPropertyImagesAction(
   const singleUrl = String(formData.get("imageUrl") ?? "").trim();
   if (singleUrl) rawUrls.push(singleUrl);
 
+  if (rawUrls.some((url) => !isAllowedExternalImageUrl(url))) {
+    redirect(
+      `/admin/properties/${propertyId}?err=${encodeURIComponent(
+        "Only valid external HTTPS image URLs are permitted.",
+      )}`,
+    );
+  }
+
   if (files.length === 0 && rawUrls.length === 0) {
     redirect(
       `/admin/properties/${propertyId}?err=${encodeURIComponent("Select at least one image file or enter an image URL.")}`,
     );
   }
 
-  const dir = path.join(process.cwd(), "uploads", "properties");
-  await fs.mkdir(dir, { recursive: true });
 
   const [{ n }] = await db
     .select({ n: sql<number>`count(*)` })
@@ -336,7 +368,7 @@ export async function uploadPropertyImagesAction(
   // 1. Process files
   for (const file of files.slice(0, 15)) {
     if (file.size > MAX_IMAGE_BYTES) {
-      errors.push(`${file.name}: larger than 10 MB`);
+      errors.push(`${file.name}: larger than 5 MiB`);
       continue;
     }
     const buffer = Buffer.from(await file.arrayBuffer());
@@ -346,22 +378,39 @@ export async function uploadPropertyImagesAction(
       errors.push(`${file.name}: not a valid JPEG, PNG or WebP image`);
       continue;
     }
-    const name = `${propertyId}-${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(dir, name), buffer);
-    await db.insert(propertyImages).values({
-      propertyId,
-      url: `/api/uploads/properties/${name}`,
-      altText: file.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " "),
-      sortOrder: sortOrder++,
-      isMain: false,
-    });
-    uploaded += 1;
+    try {
+      await uploadAndSaveImage(
+        "properties",
+        buffer,
+        async (imageUrl) => {
+          await db.insert(propertyImages).values({
+            propertyId,
+            url: imageUrl,
+            altText: file.name
+              .replace(/\.[^.]+$/, "")
+              .replace(/[-_]+/g, " "),
+            sortOrder,
+            isMain: false,
+          });
+        },
+      );
+
+      sortOrder += 1;
+      uploaded += 1;
+    } catch (error) {
+      console.error(
+        "[media] Property image upload failed",
+        error,
+      );
+
+      errors.push(`${file.name}: upload failed`);
+    }
   }
 
   // 2. Process image URLs
   const altText = String(formData.get("altText") ?? "").trim() || `${existing.title} photograph`;
   for (const url of rawUrls) {
-    if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/")) {
+    if (isAllowedExternalImageUrl(url)) {
       await db.insert(propertyImages).values({
         propertyId,
         url,
@@ -408,7 +457,10 @@ export async function addImageByUrlAction(
   propertyIdOrFormData: string | FormData,
   maybeFormData?: FormData,
 ): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+  "properties.read",
+  "properties.write",
+);
   const formData =
     maybeFormData instanceof FormData
       ? maybeFormData
@@ -429,11 +481,17 @@ export async function addImageByUrlAction(
   });
   if (!existing) redirect("/admin/properties");
 
+  await requirePhotoEdit(propertyId);
+
   const url = String(formData.get("url") ?? "").trim();
   const altText = String(formData.get("altText") ?? "").trim() || `${existing.title} photograph`;
 
-  if (!url || (!url.startsWith("http://") && !url.startsWith("https://") && !url.startsWith("/"))) {
-    redirect(`/admin/properties/${propertyId}?err=${encodeURIComponent("Please enter a valid image URL starting with https:// or /")}`);
+  if (!isAllowedExternalImageUrl(url)) {
+    redirect(
+      `/admin/properties/${propertyId}?err=${encodeURIComponent(
+        "Enter a valid external HTTPS image URL or upload a photograph directly.",
+      )}`,
+    );
   }
 
   const [{ n }] = await db
@@ -470,11 +528,16 @@ export async function addImageByUrlAction(
 }
 
 export async function setMainImageAction(imageId: string): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+  "properties.read",
+  "properties.write",
+);
   const img = await db.query.propertyImages.findFirst({
     where: eq(propertyImages.id, imageId),
   });
   if (!img) redirect("/admin/properties");
+
+  await requirePhotoEdit(img.propertyId);
 
   await db
     .update(propertyImages)
@@ -491,11 +554,16 @@ export async function reorderImageAction(
   imageId: string,
   direction: "up" | "down",
 ): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+  "properties.read",
+  "properties.write",
+);
   const img = await db.query.propertyImages.findFirst({
     where: eq(propertyImages.id, imageId),
   });
   if (!img) redirect("/admin/properties");
+
+  await requirePhotoEdit(img.propertyId);
 
   const siblings = await db.query.propertyImages.findMany({
     where: eq(propertyImages.propertyId, img.propertyId),
@@ -514,20 +582,25 @@ export async function reorderImageAction(
 }
 
 export async function deletePropertyImageAction(imageId: string): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+  "properties.read",
+  "properties.write",
+);
   const img = await db.query.propertyImages.findFirst({
     where: eq(propertyImages.id, imageId),
   });
   if (!img) redirect("/admin/properties");
 
+  await requirePhotoEdit(img.propertyId);
+
   await db.delete(propertyImages).where(eq(propertyImages.id, imageId));
-  if (img.url.startsWith("/api/uploads/")) {
-    const name = img.url.split("/").pop();
-    if (name) {
-      await fs
-        .unlink(path.join(process.cwd(), "uploads", "properties", name))
-        .catch(() => {});
-    }
+  try {
+    await deleteImage("properties", img.url);
+  } catch (error) {
+    console.error(
+      "[media] Failed to delete property image",
+      error,
+    );
   }
 
   // If we just deleted the main image, promote the next available image

@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, desc, eq, ilike, or } from "drizzle-orm";
-import { db } from "@/db";
-import { enquiries } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, enquiries } from "@/db/listings";
 import {
   ENQUIRY_STATUS_LABELS,
   ENQUIRY_TYPE_LABELS,
@@ -12,6 +10,7 @@ import { formatDate } from "@/lib/utils";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
 import { Badge } from "@/components/ui";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -34,7 +33,7 @@ export default async function AdminEnquiriesPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("enquiries.read");
   const params = await searchParams;
   const status = first(params.status);
   const type = first(params.type);

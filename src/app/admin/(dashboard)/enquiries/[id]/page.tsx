@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { enquiries } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, enquiries } from "@/db/listings";
 import { ENQUIRY_STATUS_LABELS, ENQUIRY_TYPE_LABELS } from "@/lib/constants";
 import { formatDate } from "@/lib/utils";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
@@ -13,6 +11,7 @@ import { ConfirmSubmit } from "@/components/admin/confirm-submit";
 import { Badge, Card } from "@/components/ui";
 import { updateEnquiryStatusAction, deleteEnquiryAction } from "@/lib/actions/admin-enquiries";
 import { TrashIcon } from "@/components/icons";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +30,7 @@ export default async function AdminEnquiryDetailPage({
   params: Params;
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("enquiries.read");
   const { id } = await params;
   const sp = await searchParams;
 

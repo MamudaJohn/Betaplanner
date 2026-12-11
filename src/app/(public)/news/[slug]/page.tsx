@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { and, asc, desc, eq, ne } from "drizzle-orm";
-import { db } from "@/db";
-import { articles, users } from "@/db/schema";
+import { db, articles } from "@/db/listings";
 import { ArticleView } from "@/components/article-view";
 
 export const dynamic = "force-dynamic";

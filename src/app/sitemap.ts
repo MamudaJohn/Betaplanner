@@ -1,7 +1,6 @@
 import type { MetadataRoute } from "next";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { articles, properties } from "@/db/schema";
+import { db, articles, properties } from "@/db/listings";
 import { SITE_URL } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";

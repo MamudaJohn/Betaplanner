@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, desc, eq, ilike } from "drizzle-orm";
-import { db } from "@/db";
-import { articles } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { and, desc, eq, like } from "drizzle-orm";
+import { db, articles } from "@/db/listings";
 import { formatDate } from "@/lib/utils";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
@@ -14,6 +12,7 @@ import {
   setArticleStatusAction,
 } from "@/lib/actions/admin-articles";
 import { EyeIcon, PencilIcon, PlusIcon, TrashIcon } from "@/components/icons";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +32,7 @@ export default async function AdminArticlesPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  	await requirePermission("articles.read");
   const params = await searchParams;
   const status = first(params.status);
   const q = first(params.q).trim();
@@ -43,7 +42,7 @@ export default async function AdminArticlesPage({
     conditions.push(eq(articles.status, status));
   }
   if (q) {
-    conditions.push(ilike(articles.title, `%${q}%`));
+    conditions.push(like(articles.title, `%${q}%`));
   }
 
   const rows = await db.query.articles.findMany({

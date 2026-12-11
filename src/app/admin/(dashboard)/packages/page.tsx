@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { asc } from "drizzle-orm";
-import { db } from "@/db";
-import { packages } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, packages } from "@/db/listings";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
 import { ConfirmSubmit } from "@/components/admin/confirm-submit";
@@ -11,6 +9,7 @@ import { Badge, Button, Card } from "@/components/ui";
 import { PackagePrice, PackageVatNote } from "@/components/package-price";
 import { deletePackageAction } from "@/lib/actions/admin-packages";
 import { PencilIcon, PlusIcon, TrashIcon } from "@/components/icons";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +25,7 @@ export default async function AdminPackagesPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("pricing.manage");
   const params = await searchParams;
   const pkgs = await db.select().from(packages).orderBy(asc(packages.sortOrder));
 

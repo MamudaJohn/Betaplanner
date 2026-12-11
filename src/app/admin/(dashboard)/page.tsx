@@ -1,20 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, count, desc, eq, inArray, type SQL } from "drizzle-orm";
-import type { PgTable } from "drizzle-orm/pg-core";
-import { db } from "@/db";
-import { articles, enquiries, packages, properties } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
-import {
-  AVAILABILITY_LABELS,
-  ENQUIRY_STATUS_LABELS,
-  ENQUIRY_TYPE_LABELS,
-} from "@/lib/constants";
+import { env } from "cloudflare:workers";
+import {  AVAILABILITY_LABELS,  ENQUIRY_STATUS_LABELS,  ENQUIRY_TYPE_LABELS,} from "@/lib/constants";
 import { formatDate } from "@/lib/utils";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
 import { Badge, Card } from "@/components/ui";
 import { Button } from "@/components/ui";
+import { requireStaff } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -25,10 +18,42 @@ export const metadata: Metadata = {
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-async function countWhere(table: PgTable, where?: SQL) {
-  const [row] = await db.select({ n: count() }).from(table).where(where);
-  return Number(row?.n ?? 0);
-}
+type DashboardCounts = {
+  totalProperties: number;
+  publishedProperties: number;
+  letProperties: number;
+  draftProperties: number;
+  newEnquiries: number;
+  totalEnquiries: number;
+  publishedArticles: number;
+  draftArticles: number;
+  activePackages: number;
+};
+
+type DashboardProperty = {
+  id: string;
+  title: string;
+  reference: string;
+  city: string;
+  postcode: string;
+  availability: "draft" | "published" | "let" | "withdrawn";
+};
+
+type DashboardEnquiry = {
+  id: string;
+  name: string;
+  type: "landlord" | "tenant" | "viewing" | "general";
+  status: "new" | "in_progress" | "responded" | "closed";
+  createdAt: number;
+};
+
+type DashboardArticle = {
+  id: string;
+  title: string;
+  category: string;
+  status: "draft" | "published";
+  authorName: string | null;
+};
 
 export default async function AdminDashboard({
   searchParams,
@@ -36,9 +61,126 @@ export default async function AdminDashboard({
   searchParams: SearchParams;
 }) {
   const params = await searchParams;
-  const user = await requireUser();
+  const { user, can } = await requireStaff();
+
+  if (
+    !can("properties.read") ||
+    !can("articles.read") ||
+    !can("enquiries.read") ||
+    !can("pricing.manage")
+  ) {
+    return (
+      <section className="space-y-4">
+        <h1 className="text-2xl font-semibold">
+          Welcome, {user.name}
+        </h1>
+
+        <p>
+          Choose an authorised section from the menu.
+        </p>
+      </section>
+    );
+  }
+
+  const propertyColumns = `
+    SELECT id, title, reference, city, postcode, availability
+    FROM properties
+  `;
 
   const [
+    countsResult,
+    enquiriesResult,
+    articlesResult,
+    propertiesResult,
+    onHoldResult,
+    letResult,
+  ] = await env.DB.batch([
+    env.DB.prepare(`
+      SELECT
+        (SELECT COUNT(*) FROM properties)
+          AS totalProperties,
+
+        (SELECT COUNT(*) FROM properties
+          WHERE availability = 'published')
+          AS publishedProperties,
+
+        (SELECT COUNT(*) FROM properties
+          WHERE availability = 'let')
+          AS letProperties,
+
+        (SELECT COUNT(*) FROM properties
+          WHERE availability = 'draft')
+          AS draftProperties,
+
+        (SELECT COUNT(*) FROM enquiries
+          WHERE status = 'new')
+          AS newEnquiries,
+
+        (SELECT COUNT(*) FROM enquiries)
+          AS totalEnquiries,
+
+        (SELECT COUNT(*) FROM articles
+          WHERE status = 'published')
+          AS publishedArticles,
+
+        (SELECT COUNT(*) FROM articles
+          WHERE status = 'draft')
+          AS draftArticles,
+
+        (SELECT COUNT(*) FROM packages
+          WHERE is_active = 1)
+          AS activePackages
+    `),
+
+    env.DB.prepare(`
+      SELECT
+        id,
+        name,
+        type,
+        status,
+        created_at AS createdAt
+      FROM enquiries
+      ORDER BY created_at DESC
+      LIMIT 5
+    `),
+
+    env.DB.prepare(`
+      SELECT
+        a.id,
+        a.title,
+        a.category,
+        a.status,
+        u.name AS authorName
+      FROM articles AS a
+      LEFT JOIN users AS u ON u.id = a.author_id
+      ORDER BY a.created_at DESC
+      LIMIT 5
+    `),
+
+    env.DB.prepare(`
+      ${propertyColumns}
+      ORDER BY created_at DESC
+      LIMIT 5
+    `),
+
+    env.DB.prepare(`
+      ${propertyColumns}
+      WHERE availability IN ('draft', 'withdrawn')
+      ORDER BY updated_at DESC
+      LIMIT 5
+    `),
+
+    env.DB.prepare(`
+      ${propertyColumns}
+      WHERE availability = 'let'
+      ORDER BY updated_at DESC
+      LIMIT 5
+    `),
+  ]);
+
+  const counts = countsResult.results[0] as DashboardCounts;
+
+  const {
     totalProperties,
     publishedProperties,
     letProperties,
@@ -48,51 +190,22 @@ export default async function AdminDashboard({
     publishedArticles,
     draftArticles,
     activePackages,
-    recentEnquiries,
-    recentArticles,
-    recentProperties,
-    onHoldProperties,
-    letPropertiesList,
-  ] = await Promise.all([
-    countWhere(properties),
-    countWhere(properties, eq(properties.availability, "published")),
-    countWhere(properties, eq(properties.availability, "let")),
-    countWhere(
-      properties,
-      and(eq(properties.availability, "draft"), eq(properties.availability, "draft")),
-    ),
-    countWhere(enquiries, eq(enquiries.status, "new")),
-    countWhere(enquiries),
-    countWhere(articles, eq(articles.status, "published")),
-    countWhere(articles, eq(articles.status, "draft")),
-    countWhere(packages, eq(packages.isActive, true)),
-    db.query.enquiries.findMany({
-      orderBy: [desc(enquiries.createdAt)],
-      limit: 5,
-    }),
-    db.query.articles.findMany({
-      orderBy: [desc(articles.createdAt)],
-      limit: 5,
-      with: { author: true },
-    }),
-    // Newly uploaded rental listings
-    db.query.properties.findMany({
-      orderBy: [desc(properties.createdAt)],
-      limit: 5,
-    }),
-    // On hold: drafts and withdrawn listings
-    db.query.properties.findMany({
-      where: inArray(properties.availability, ["draft", "withdrawn"]),
-      orderBy: [desc(properties.updatedAt)],
-      limit: 5,
-    }),
-    // Let agreed
-    db.query.properties.findMany({
-      where: eq(properties.availability, "let"),
-      orderBy: [desc(properties.updatedAt)],
-      limit: 5,
-    }),
-  ]);
+  } = counts;
+
+  const recentEnquiries =
+    enquiriesResult.results as DashboardEnquiry[];
+
+  const recentArticles =
+    articlesResult.results as DashboardArticle[];
+
+  const recentProperties =
+    propertiesResult.results as DashboardProperty[];
+
+  const onHoldProperties =
+    onHoldResult.results as DashboardProperty[];
+
+  const letPropertiesList =
+    letResult.results as DashboardProperty[];
 
   const stats = [
     { label: "Total listings", value: totalProperties, href: "/admin/properties" },
@@ -136,7 +249,7 @@ export default async function AdminDashboard({
       </div>
 
       {/* Listings overview: newly uploaded, on hold, let agreed */}
-      <div className="mt-10 grid gap-6 lg:grid-cols-3">
+      <div className="mt-10 grid w-full min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-3">
         {[
           {
             title: "Newly uploaded",
@@ -160,8 +273,11 @@ export default async function AdminDashboard({
             empty: "Nothing let yet.",
           },
         ].map((section) => (
-          <Card key={section.title}>
-            <div className="flex items-center justify-between">
+          <Card
+            key={section.title}
+            className="w-full min-w-0 max-w-full p-4 sm:p-6"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-serif text-lg font-medium text-ink">{section.title}</h2>
               <Link
                 href={section.href}
@@ -179,15 +295,16 @@ export default async function AdminDashboard({
                   <li key={property.id}>
                     <Link
                       href={`/admin/properties/${property.id}`}
-                      className="flex items-center justify-between gap-4 py-3 -mx-2 px-2 hover:bg-stone-soft/60"
+                      className="flex w-full min-w-0 items-center justify-between gap-2 py-3 hover:bg-stone-soft/60"
                     >
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium text-ink">{property.title}</p>
                         <p className="truncate text-xs text-muted">
                           {property.reference} · {property.city} {property.postcode}
                         </p>
                       </div>
                       <Badge
+                        className="shrink-0 whitespace-nowrap"
                         tone={
                           property.availability === "published"
                             ? "success"
@@ -209,8 +326,8 @@ export default async function AdminDashboard({
         ))}
       </div>
 
-      <div className="mt-10 grid gap-6 lg:grid-cols-2">
-        <Card>
+      <div className="mt-10 grid w-full min-w-0 grid-cols-1 gap-4 sm:gap-6 lg:grid-cols-2">
+        <Card className="w-full min-w-0 max-w-full p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <h2 className="font-serif text-lg font-medium text-ink">Recent enquiries</h2>
             <Link
@@ -233,7 +350,7 @@ export default async function AdminDashboard({
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-ink">{enquiry.name}</p>
                       <p className="truncate text-xs text-muted">
-                        {ENQUIRY_TYPE_LABELS[enquiry.type]} · {formatDate(enquiry.createdAt)}
+                        {ENQUIRY_TYPE_LABELS[enquiry.type]} · {formatDate(new Date(enquiry.createdAt))}
                       </p>
                     </div>
                     <Badge
@@ -256,7 +373,7 @@ export default async function AdminDashboard({
           )}
         </Card>
 
-        <Card>
+        <Card className="w-full min-w-0 max-w-full p-4 sm:p-6">
           <div className="flex items-center justify-between">
             <h2 className="font-serif text-lg font-medium text-ink">Latest articles</h2>
             <Link
@@ -280,7 +397,7 @@ export default async function AdminDashboard({
                       <p className="truncate text-sm font-medium text-ink">{article.title}</p>
                       <p className="truncate text-xs text-muted">
                         {article.category}
-                        {article.author?.name ? ` · ${article.author.name}` : ""}
+                        {article.authorName ? ` · ${article.authorName}` : ""}
                       </p>
                     </div>
                     <Badge tone={article.status === "published" ? "success" : "stone"}>

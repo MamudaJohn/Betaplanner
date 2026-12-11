@@ -3,10 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq, or } from "drizzle-orm";
-import { db } from "@/db";
-import { packages } from "@/db/schema";
+import { db, packages } from "@/db/listings";
 import { packageSchema, zodIssues, type ActionState } from "@/lib/validation";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/access";
 import { auditLog } from "@/lib/audit";
 import { slugify, toLines } from "@/lib/utils";
 import { PACKAGE_FEATURES } from "@/lib/constants";
@@ -16,7 +15,9 @@ export async function upsertPackageAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "pricing.manage",
+  );
 
   const comparisonMatrix: Record<string, boolean> = {};
   for (const feature of PACKAGE_FEATURES) {
@@ -30,6 +31,7 @@ export async function upsertPackageAction(
     description: formData.get("description"),
     priceType: formData.get("priceType"),
     priceValue: formData.get("priceValue"),
+    priceValueMax: formData.get("priceValueMax"),
     priceSuffix: formData.get("priceSuffix"),
     vatNote: formData.get("vatNote"),
     included: toLines(formData.get("included")),
@@ -106,7 +108,9 @@ export async function upsertPackageAction(
 }
 
 export async function deletePackageAction(packageId: string): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "pricing.manage",
+  );
   const existing = await db.query.packages.findFirst({
     where: eq(packages.id, packageId),
   });

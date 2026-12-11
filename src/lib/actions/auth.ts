@@ -1,17 +1,19 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { users } from "@/db/schema";
+import { env } from "cloudflare:workers";
+import type { AuthUser } from "@/lib/auth";
+import { requireAdminOrigin } from "@/admin-gate";
+import { permissionsFor } from "@/lib/access";
 import {  consumePasswordResetToken,  createPasswordResetToken,  createSession,  destroySession,  getAuthUser,  verifyPassword,} from "@/lib/auth";
 import {  forgotPasswordSchema,  loginSchema,  resetPasswordSchema,  zodIssues,  type ActionState,} from "@/lib/validation";
 import { auditLog } from "@/lib/audit";
 import { sendEmail } from "@/lib/email";
-import { SITE_NAME, SITE_URL } from "@/lib/constants";
+import { SITE_NAME } from "@/lib/constants";
 
 export async function loginAction(  _prev: ActionState,  formData: FormData,
 ): Promise<ActionState> {
+  await requireAdminOrigin();
   const parsed = loginSchema.safeParse({ email: formData.get("email"), password: formData.get("password")});
   if (!parsed.success) {
     return {
@@ -22,13 +24,37 @@ export async function loginAction(  _prev: ActionState,  formData: FormData,
   }
   const { email, password } = parsed.data;
 
-  const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
-  const user = rows[0];
+  await requireAdminOrigin(email);
+
+  const user = await env.DB.prepare(`
+    SELECT id, email, name, role, password_hash AS passwordHash
+    FROM users
+    WHERE email = ?
+    LIMIT 1
+  `).bind(email.trim().toLowerCase())
+    .first<AuthUser & { passwordHash: string }>();
   const valid = user ? await verifyPassword(password, user.passwordHash) : false;
 
   if (!user || !valid) {
     await auditLog(null, "auth.login.failed", "user", null, { email });
     return { ok: false, error: "Incorrect email or password." };
+  }
+
+  const access = await permissionsFor(user);
+
+  if (!access.valid) {
+    await auditLog(
+      null,
+      "auth.login.access_denied",
+      "user",
+      user.id,
+      {},
+    );
+
+    return {
+      ok: false,
+      error: "Incorrect email or password.",
+    };
   }
 
   await createSession(user.id);
@@ -43,6 +69,7 @@ export async function loginAction(  _prev: ActionState,  formData: FormData,
 }
 
 export async function logoutAction(): Promise<void> {
+  await requireAdminOrigin();
   const user = await getAuthUser();
   await destroySession();
   if (user) {
@@ -52,6 +79,7 @@ export async function logoutAction(): Promise<void> {
 }
 
 export async function forgotPasswordAction(  _prev: ActionState,  formData: FormData,): Promise<ActionState> {
+  await requireAdminOrigin();
   const parsed = forgotPasswordSchema.safeParse({ email: formData.get("email") });
   if (!parsed.success) {
     return {
@@ -62,12 +90,16 @@ export async function forgotPasswordAction(  _prev: ActionState,  formData: Form
   }
   const { email } = parsed.data;
 
-  const rows = await db.select().from(users).where(eq(users.email, email)).limit(1);
-  const user = rows[0];
+  const identity = await requireAdminOrigin(email);
+
+  const user = await env.DB.prepare(`
+    SELECT id, email FROM users WHERE email = ? LIMIT 1
+  `).bind(email.trim().toLowerCase())
+    .first<{ id: string; email: string }>();
 
   if (user) {
     const token = await createPasswordResetToken(user.id);
-    const link = `${SITE_URL}/admin/reset-password?token=${token}`;
+    const link = `${identity.origin}/admin/reset-password?token=${token}`;
     await sendEmail({
       to: user.email,
       subject: `Reset your ${SITE_NAME} admin password`,
@@ -99,6 +131,7 @@ export async function resetPasswordAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
+  await requireAdminOrigin();
   const parsed = resetPasswordSchema.safeParse({
     token: formData.get("token"),
     password: formData.get("password"),

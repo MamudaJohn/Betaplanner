@@ -1,51 +1,135 @@
-import fs from "node:fs/promises";
-import path from "node:path";
+import { env } from "cloudflare:workers";
+import { getAuthUser } from "@/lib/auth";
+import { getImage, isValidMediaName } from "@/lib/storage";
+import { permissionsFor } from "@/lib/access";
+import { adminIdentity } from "@/admin-gate";
 
 export const dynamic = "force-dynamic";
 
-const ALLOWED_FOLDERS = new Set(["properties", "articles"]);
-const SAFE_NAME = /^[A-Za-z0-9._-]+$/;
-const CONTENT_TYPES: Record<string, string> = {
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-  gif: "image/gif",
-  avif: "image/avif",
-};
+function notFound() {
+  return new Response("Not found", {
+    status: 404,
+    headers: {
+      "Cache-Control": "private, no-store",
+    },
+  });
+}
 
-/**
- * Serves uploaded images from the server-side `uploads/` directory.
- * Only known sub-folders and strictly validated file names are allowed,
- * which prevents path traversal. Property and article images are public
- * marketing assets; nothing private is stored here.
- */
 export async function GET(
-  _req: Request,
+  _request: Request,
   { params }: { params: Promise<{ path: string[] }> },
 ) {
   const { path: segments } = await params;
-  if (segments.length !== 2) {
-    return new Response("Not found", { status: 404 });
-  }
+
+  if (segments.length !== 2) return notFound();
+
   const [folder, name] = segments;
-  if (!ALLOWED_FOLDERS.has(folder) || !SAFE_NAME.test(name) || name.includes("..")) {
-    return new Response("Not found", { status: 404 });
+
+  if (folder !== "properties" && folder !== "articles") {
+    return notFound();
   }
-  const ext = name.split(".").pop()?.toLowerCase() ?? "";
-  const contentType = CONTENT_TYPES[ext];
-  if (!contentType) {
-    return new Response("Not found", { status: 404 });
-  }
+
+  if (!isValidMediaName(name)) return notFound();
+
+  const url = `/api/uploads/${folder}/${name}`;
+
   try {
-    const data = await fs.readFile(path.join(process.cwd(), "uploads", folder, name));
-    return new Response(new Uint8Array(data), {
+    const record =
+      folder === "properties"
+        ? await env.DB.prepare(
+            `SELECT MAX(
+               CASE WHEN p.availability IN ('published', 'let')
+               THEN 1 ELSE 0 END
+             ) AS visible
+             FROM property_images i
+             INNER JOIN properties p ON p.id = i.property_id
+             WHERE i.url = ?
+             HAVING COUNT(*) > 0`,
+          )
+            .bind(url)
+            .first<{ visible: number }>()
+        : await env.DB.prepare(
+            `SELECT MAX(
+               CASE WHEN status = 'published'
+               THEN 1 ELSE 0 END
+             ) AS visible
+             FROM articles
+             WHERE featured_image = ?
+             HAVING COUNT(*) > 0`,
+          )
+            .bind(url)
+            .first<{ visible: number }>();
+
+    if (!record) return notFound();
+
+    const isPublic = record.visible === 1;
+
+    if (!isPublic) {
+      const identity = await adminIdentity();
+
+      if (!identity) {
+        return notFound();
+      }
+
+      const user = await getAuthUser();
+
+      if (!user) {
+        return notFound();
+      }
+
+      if (
+        identity.email &&
+        identity.email !==
+          user.email.trim().toLowerCase()
+      ) {
+        return notFound();
+      }
+
+      const { valid, can } = await permissionsFor(user);
+
+      if (!valid) {
+        return notFound();
+      }
+
+      const allowed =
+        folder === "properties"
+          ? can("properties.read")
+          : can("articles.read");
+
+      if (!allowed) {
+        return notFound();
+      }
+    }
+
+    const object = await getImage(folder, name);
+
+    if (!object) return notFound();
+
+    return new Response(object.body, {
       headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Content-Type":
+          object.httpMetadata?.contentType ??
+          "application/octet-stream",
+
+        "Content-Length": String(object.size),
+
+        "X-Content-Type-Options": "nosniff",
+
+        "Cache-Control": isPublic
+          ? "public, no-cache, must-revalidate"
+          : "private, no-store",
+
+        ETag: object.httpEtag,
       },
     });
-  } catch {
-    return new Response("Not found", { status: 404 });
+  } catch (error) {
+    console.error("[media] Image retrieval failed", error);
+
+    return new Response("Image temporarily unavailable", {
+      status: 503,
+      headers: {
+        "Cache-Control": "no-store",
+      },
+    });
   }
 }

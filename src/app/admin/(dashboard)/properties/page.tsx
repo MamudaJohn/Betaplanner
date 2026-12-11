@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, asc, desc, eq, ilike, or } from "drizzle-orm";
-import { db } from "@/db";
-import { properties, propertyImages } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { and, asc, desc, eq, like, or } from "drizzle-orm";
+import { db, properties, propertyImages } from "@/db/listings";
+import { requirePermission } from "@/lib/access";
 import { AVAILABILITY_LABELS } from "@/lib/constants";
 import { formatDate, formatPrice } from "@/lib/utils";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
@@ -42,7 +41,7 @@ export default async function AdminPropertiesPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("properties.read");
   const params = await searchParams;
   const availability = first(params.availability);
   const q = first(params.q).trim();
@@ -55,9 +54,9 @@ export default async function AdminPropertiesPage({
     const pattern = `%${q}%`;
     conditions.push(
       or(
-        ilike(properties.title, pattern),
-        ilike(properties.reference, pattern),
-        ilike(properties.postcode, pattern),
+        like(properties.title, pattern),
+        like(properties.reference, pattern),
+        like(properties.postcode, pattern),
       )!,
     );
   }

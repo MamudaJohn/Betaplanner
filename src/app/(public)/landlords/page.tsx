@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { asc, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { packages } from "@/db/schema";
+import { db, packages } from "@/db/listings";
 import { getSettings } from "@/lib/settings";
 import { PACKAGE_FEATURES, SITE_URL } from "@/lib/constants";
 import { Button, Container, Section, SectionHeading } from "@/components/ui";

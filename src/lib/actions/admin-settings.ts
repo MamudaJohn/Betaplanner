@@ -2,10 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { settings } from "@/db/schema";
+import { db, settings } from "@/db/listings";
 import { settingsSchema, zodIssues, type ActionState } from "@/lib/validation";
-import { requireAdmin } from "@/lib/auth";
+import { requirePermission } from "@/lib/access";
 import { auditLog } from "@/lib/audit";
 import { toKeyValueLines, toLines } from "@/lib/utils";
 
@@ -13,7 +12,9 @@ export async function updateSettingsAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireAdmin();
+  const user = await requirePermission(
+    "settings.manage",
+  );
 
   const parsed = settingsSchema.safeParse({
     agencyName: formData.get("agencyName"),

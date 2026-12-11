@@ -1,11 +1,10 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { articles } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, articles } from "@/db/listings";
 import { ArticleView } from "@/components/article-view";
 import { Badge, Button } from "@/components/ui";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +16,7 @@ export const metadata: Metadata = {
 type Params = Promise<{ id: string }>;
 
 export default async function ArticlePreviewPage({ params }: { params: Params }) {
-  await requireUser();
+  await requirePermission("articles.read");
   const { id } = await params;
 
   const article = await db.query.articles.findFirst({

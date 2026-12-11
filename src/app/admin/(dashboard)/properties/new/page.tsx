@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/access";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Card } from "@/components/ui";
 import { PropertyForm } from "@/components/admin/property-form";
@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 };
 
 export default async function NewPropertyPage() {
-  await requireUser();
+  await requirePermission("properties.read", "properties.write");
 
   return (
     <>

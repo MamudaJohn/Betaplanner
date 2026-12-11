@@ -125,7 +125,15 @@ export const propertySchema = z.object({
   bedrooms: z.coerce.number().int().min(0).max(20),
   bathrooms: z.coerce.number().int().min(0).max(10),
   receptions: z.coerce.number().int().min(0).max(10),
-  price: z.coerce.number().positive("Rent must be greater than zero").max(100_000_000),
+  price: z.coerce
+  .number()
+  .positive("Rent must be greater than zero")
+  .max(100_000_000)
+  .refine(
+    (value) =>
+      Math.abs(value * 100 - Math.round(value * 100)) < 0.00001,
+    "Enter a maximum of two decimal places.",
+  ),
   priceQualifier: formText(20).default("pcm"),
   addressLine1: z.string().trim().min(3, "Enter the street address"),
   addressLine2: formText(120).default(""),

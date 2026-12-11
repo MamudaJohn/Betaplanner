@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { and, asc, desc, eq, ne, or, ilike } from "drizzle-orm";
-import { db } from "@/db";
-import { properties, propertyImages, users } from "@/db/schema";
+import { and, asc, desc, eq, ne, or, like } from "drizzle-orm";
+import { db, properties, propertyImages } from "@/db/listings";
 import { getSettings } from "@/lib/settings";
 import { SITE_URL } from "@/lib/constants";
 import { Card } from "@/components/ui";
@@ -67,7 +66,7 @@ export default async function PropertyPage({ params }: { params: Params }) {
       eq(properties.listingStatus, property.listingStatus),
       ne(properties.id, property.id),
       or(
-        ilike(properties.postcode, `${outward}%`),
+        like(properties.postcode, `${outward}%`),
         eq(properties.city, property.city),
       )!,
     ),

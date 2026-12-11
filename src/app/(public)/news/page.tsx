@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, count, desc, eq, inArray } from "drizzle-orm";
-import { db } from "@/db";
-import { articles } from "@/db/schema";
+import { db, articles } from "@/db/listings";
 import { ARTICLE_CATEGORIES } from "@/lib/constants";
 import { formatDate, cn } from "@/lib/utils";
 import { Badge, Container, Section, SectionHeading } from "@/components/ui";

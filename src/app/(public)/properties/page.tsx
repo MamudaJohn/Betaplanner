@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { and, asc, count, desc, eq, gte, ilike, lte, or, type SQL } from "drizzle-orm";
-import { db } from "@/db";
-import { properties, propertyImages } from "@/db/schema";
+import { and, asc, count, desc, eq, gte, like, lte, or, type SQL } from "drizzle-orm";
+import { db, properties, propertyImages } from "@/db/listings";
 import { AVAILABILITY_OPTIONS, PROPERTY_TYPES } from "@/lib/constants";
 import { cn } from "@/lib/utils";
 import { Button, Container, Section } from "@/components/ui";
@@ -92,11 +91,11 @@ export default async function PropertiesPage({
     const pattern = `%${q}%`;
     conditions.push(
       or(
-        ilike(properties.title, pattern),
-        ilike(properties.addressLine1, pattern),
-        ilike(properties.addressLine2, pattern),
-        ilike(properties.city, pattern),
-        ilike(properties.postcode, pattern),
+        like(properties.title, pattern),
+        like(properties.addressLine1, pattern),
+        like(properties.addressLine2, pattern),
+        like(properties.city, pattern),
+        like(properties.postcode, pattern),
       )!,
     );
   }

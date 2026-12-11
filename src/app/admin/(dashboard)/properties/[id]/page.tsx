@@ -1,9 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { asc, eq } from "drizzle-orm";
-import { db } from "@/db";
-import { properties, propertyImages } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, properties, propertyImages } from "@/db/listings";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
 import { ConfirmSubmit } from "@/components/admin/confirm-submit";
@@ -18,6 +16,7 @@ import {
   EyeIcon,
   TrashIcon,
 } from "@/components/icons";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +35,7 @@ export default async function EditPropertyPage({
   params: Params;
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("properties.read", "properties.write");
   const { id } = await params;
   const sp = await searchParams;
 

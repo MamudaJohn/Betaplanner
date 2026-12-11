@@ -3,17 +3,19 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { enquiries } from "@/db/schema";
+import { db, enquiries } from "@/db/listings";
 import { enquiryStatusSchema } from "@/lib/validation";
-import { requireUser } from "@/lib/auth";
+import { requirePermission } from "@/lib/access";
 import { auditLog } from "@/lib/audit";
 
 export async function updateEnquiryStatusAction(
   enquiryId: string,
   formData: FormData,
 ): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "enquiries.read",
+    "enquiries.write",
+  );
   const parsed = enquiryStatusSchema.safeParse({ status: formData.get("status") });
   if (!parsed.success) {
     redirect(
@@ -47,7 +49,10 @@ export async function updateEnquiryStatusAction(
 }
 
 export async function deleteEnquiryAction(enquiryId: string): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "enquiries.read",
+    "enquiries.write",
+  );
   const existing = await db.query.enquiries.findFirst({
     where: eq(enquiries.id, enquiryId),
   });

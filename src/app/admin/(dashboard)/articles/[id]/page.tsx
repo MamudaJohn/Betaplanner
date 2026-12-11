@@ -2,9 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { eq } from "drizzle-orm";
-import { db } from "@/db";
-import { articles } from "@/db/schema";
-import { requireUser } from "@/lib/auth";
+import { db, articles } from "@/db/listings";
 import { AdminPageTitle } from "@/components/admin/admin-sidebar";
 import { Flash } from "@/components/admin/flash";
 import { ConfirmSubmit } from "@/components/admin/confirm-submit";
@@ -15,6 +13,7 @@ import {
   upsertArticleAction,
 } from "@/lib/actions/admin-articles";
 import { EyeIcon, TrashIcon } from "@/components/icons";
+import { requirePermission } from "src/lib/access";
 
 export const dynamic = "force-dynamic";
 
@@ -33,7 +32,7 @@ export default async function EditArticlePage({
   params: Params;
   searchParams: SearchParams;
 }) {
-  await requireUser();
+  await requirePermission("articles.read", "articles.write");
   const { id } = await params;
   const sp = await searchParams;
 

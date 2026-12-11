@@ -1,8 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { and, asc, desc, eq, inArray, not } from "drizzle-orm";
-import { db } from "@/db";
-import { packages, properties, propertyImages } from "@/db/schema";
 import { getSettings } from "@/lib/settings";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import { Button, Container, Section, SectionHeading } from "@/components/ui";
@@ -13,6 +11,13 @@ import { FaqAccordion, type FaqItem } from "@/components/faq-accordion";
 import { Reveal } from "@/components/reveal";
 import { JsonLd } from "@/components/json-ld";
 import {  ArrowRightIcon,  DocIcon,  HomeIcon,  KeyIcon,  ShieldIcon,} from "@/components/icons";
+import {
+  db,
+  packages,
+  properties,
+  propertyImages,
+} from "@/db/listings";
+
 
 export const dynamic = "force-dynamic";
 

@@ -2,9 +2,8 @@ import { cookies, headers } from "next/headers";
 import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { redirect } from "next/navigation";
-import { and, eq, gt, isNull } from "drizzle-orm";
-import { db } from "@/db";
-import { passwordResetTokens, sessions, users } from "@/db/schema";
+// import { and, eq, gt, isNull } from "drizzle-orm";
+import { env } from "cloudflare:workers";
 
 export const SESSION_COOKIE = "bp_session";
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
@@ -46,7 +45,16 @@ export async function verifyPassword(password: string, hash: string): Promise<bo
 export async function createSession(userId: string): Promise<void> {
   const token = crypto.randomBytes(32).toString("hex");
   const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-  await db.insert(sessions).values({ userId, tokenHash: sha256(token), expiresAt });
+  await env.DB.prepare(`
+    INSERT INTO sessions (id, user_id, token_hash, expires_at, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(
+    crypto.randomUUID(),
+    userId,
+    sha256(token),
+    expiresAt.getTime(),
+    Date.now(),
+  ).run();
   const payload = `${token}.${expiresAt.getTime()}`;
   const value = `${payload}.${hmac(payload)}`;
   (await cookies()).set(SESSION_COOKIE, value, {
@@ -64,7 +72,9 @@ export async function destroySession(): Promise<void> {
   if (raw) {
     const [token] = raw.split(".");
     if (token) {
-      await db.delete(sessions).where(eq(sessions.tokenHash, sha256(token)));
+      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?")
+        .bind(sha256(token))
+        .run();
     }
   }
   jar.set(SESSION_COOKIE, "", {
@@ -90,21 +100,13 @@ export async function getAuthUser(): Promise<AuthUser | null> {
     const b = Buffer.from(expected, "hex");
     if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
     if (Number(expRaw) < Date.now()) return null;
-    const rows = await db
-      .select({ user: users, session: sessions })
-      .from(sessions)
-      .innerJoin(users, eq(sessions.userId, users.id))
-      .where(eq(sessions.tokenHash, sha256(token)))
-      .limit(1);
-    const row = rows[0];
-    if (!row) return null;
-    if (row.session.expiresAt.getTime() < Date.now()) return null;
-    return {
-      id: row.user.id,
-      email: row.user.email,
-      name: row.user.name,
-      role: row.user.role,
-    };
+    return await env.DB.prepare(`
+      SELECT u.id, u.email, u.name, u.role
+      FROM sessions AS s
+      JOIN users AS u ON u.id = s.user_id
+      WHERE s.token_hash = ? AND s.expires_at > ?
+      LIMIT 1
+    `).bind(sha256(token), Date.now()).first<AuthUser>();
   } catch {
     return null;
   }
@@ -126,10 +128,20 @@ export async function requireAdmin(): Promise<AuthUser> {
 
 export async function createPasswordResetToken(userId: string): Promise<string> {
   const token = crypto.randomBytes(32).toString("hex");
-  const expiresAt = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
-  await db
-    .insert(passwordResetTokens)
-    .values({ userId, tokenHash: sha256(token), expiresAt });
+  const now = Date.now();
+
+  await env.DB.prepare(`
+    INSERT INTO password_reset_tokens
+      (id, user_id, token_hash, expires_at, created_at)
+    VALUES (?, ?, ?, ?, ?)
+  `).bind(
+    crypto.randomUUID(),
+    userId,
+    sha256(token),
+    now + 60 * 60 * 1000,
+    now,
+  ).run();
+
   return token;
 }
 
@@ -137,34 +149,41 @@ export async function consumePasswordResetToken(
   token: string,
   newPassword: string,
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const now = new Date();
+  const tokenHash = sha256(token);
+  const validUser = `
+    SELECT user_id FROM password_reset_tokens
+    WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+  `;
 
-    const [claimed] = await tx
-      .update(passwordResetTokens)
-      .set({ usedAt: now })
-      .where(
-        and(
-          eq(passwordResetTokens.tokenHash, sha256(token)),
-          isNull(passwordResetTokens.usedAt),
-          gt(passwordResetTokens.expiresAt, now),
-        ),
-      )
-      .returning({ userId: passwordResetTokens.userId });
+  // Avoid doing an expensive password hash for an invalid or expired token.
+  const candidate = await env.DB.prepare(validUser)
+    .bind(tokenHash, Date.now())
+    .first<{ user_id: string }>();
 
-    if (!claimed) return false;
+  if (!candidate) return false;
 
-    const passwordHash = await hashPassword(newPassword);
+  const passwordHash = await hashPassword(newPassword);
+  const now = Date.now();
 
-    await tx
-      .update(users)
-      .set({ passwordHash, updatedAt: now })
-      .where(eq(users.id, claimed.userId));
+  // Recheck eligibility inside the transaction. Mark the token used last,
+  // so each statement tests the same unused token.
+  const [, , claim] = await env.DB.batch([
+    env.DB.prepare(`
+      UPDATE users SET password_hash = ?, updated_at = ?
+      WHERE id = (${validUser})
+    `).bind(passwordHash, now, tokenHash, now),
 
-    await tx.delete(sessions).where(eq(sessions.userId, claimed.userId));
+    env.DB.prepare(`
+      DELETE FROM sessions WHERE user_id = (${validUser})
+    `).bind(tokenHash, now),
 
-    return true;
-  });
+    env.DB.prepare(`
+      UPDATE password_reset_tokens SET used_at = ?
+      WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?
+    `).bind(now, tokenHash, now),
+  ]);
+
+  return claim.meta.changes === 1;
 }
 
 export async function getClientIp(): Promise<string | null> {

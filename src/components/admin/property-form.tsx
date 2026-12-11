@@ -128,8 +128,8 @@ export function PropertyForm({
           label="Monthly rent (£)"
           name="price"
           type="number"
-          min={0}
-          step={1}
+          min={0.01}
+          step={0.01}
           required
           defaultValue={property?.price ?? ""}
           hint="Rent per calendar month"

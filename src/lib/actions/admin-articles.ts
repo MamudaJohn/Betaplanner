@@ -1,17 +1,16 @@
 "use server";
 
+"use server";
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { eq, or } from "drizzle-orm";
-import fs from "node:fs/promises";
-import path from "node:path";
-import crypto from "node:crypto";
-import { db } from "@/db";
-import { articles } from "@/db/schema";
-import { articleSchema, zodIssues, type ActionState } from "@/lib/validation";
-import { requireUser } from "@/lib/auth";
+import { eq, and } from "drizzle-orm";
+import {  uploadAndSaveImage,  deleteImage,  isAllowedExternalImageUrl,} from "@/lib/storage";
+import { db, articles } from "@/db/listings";
+import {  articleSchema,  zodIssues,  type ActionState,} from "@/lib/validation";
+import { requirePermission } from "@/lib/access";
 import { auditLog } from "@/lib/audit";
-import { slugify, sniffImageExtension } from "@/lib/utils";
+import { slugify } from "@/lib/utils";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -20,17 +19,23 @@ export async function upsertArticleAction(
   _prev: ActionState,
   formData: FormData,
 ): Promise<ActionState> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "articles.read",
+    "articles.write",
+  );
 
   const parsed = articleSchema.safeParse({
     title: formData.get("title"),
-    slug: formData.get("slug") || slugify(String(formData.get("title") ?? "")),
+    slug:
+      formData.get("slug") ||
+      slugify(String(formData.get("title") ?? "")),
     excerpt: formData.get("excerpt"),
     body: formData.get("body"),
     category: formData.get("category"),
     featuredImage: formData.get("featuredImage"),
     status: formData.get("status"),
   });
+
   if (!parsed.success) {
     return {
       ok: false,
@@ -38,91 +43,176 @@ export async function upsertArticleAction(
       issues: zodIssues(parsed.error),
     };
   }
+
   const data = parsed.data;
 
-  // Optional featured image upload (a URL can be entered instead).
-  let featuredImage = data.featuredImage || null;
-  const file = formData.get("featuredImageFile");
-  if (file instanceof File && file.size > 0) {
-    if (file.size > MAX_IMAGE_BYTES) {
-      return { ok: false, error: "The featured image must be smaller than 5 MB." };
-    }
-    const buffer = Buffer.from(await file.arrayBuffer());
-    // Validate the actual bytes — the client-declared MIME type is not trusted.
-    const ext = sniffImageExtension(buffer);
-    if (!ext) {
-      return { ok: false, error: "The featured image must be a real JPEG, PNG or WebP image." };
-    }
-    const dir = path.join(process.cwd(), "uploads", "articles");
-    await fs.mkdir(dir, { recursive: true });
-    const name = `article-${crypto.randomUUID()}.${ext}`;
-    await fs.writeFile(path.join(dir, name), buffer);
-    featuredImage = `/api/uploads/articles/${name}`;
-  }
+  const existing = id
+    ? await db.query.articles.findFirst({
+        where: eq(articles.id, id),
+      })
+    : null;
 
-  const conflicts = await db
-    .select({ id: articles.id })
-    .from(articles)
-    .where(or(eq(articles.slug, data.slug)))
-    .limit(2);
-  if (conflicts.some((c) => c.id !== id)) {
+  if (id !== null && !existing) {
     return {
       ok: false,
-      error: "The URL slug is already used by another article.",
-      issues: { slug: "Slug already in use" },
+      error: "Article not found.",
     };
   }
 
-  if (id) {
-    const existing = await db.query.articles.findFirst({
-      where: eq(articles.id, id),
-    });
-    if (!existing) {
-      return { ok: false, error: "Article not found." };
-    }
-    await db
-      .update(articles)
-      .set({
-        ...data,
-        featuredImage,
-        authorId: existing.authorId ?? user.id,
-        publishedAt:
-          data.status === "published"
-            ? (existing.publishedAt ?? new Date())
-            : existing.publishedAt,
-        updatedAt: new Date(),
-      })
-      .where(eq(articles.id, id));
-    await auditLog(user, "article.update", "article", id, {
-      title: data.title,
-      status: data.status,
-    });
-    revalidatePath("/admin/articles");
-    revalidatePath("/news");
+  if (
+    data.status !== "draft" ||
+    (existing && existing.status !== "draft")
+  ) {
+    await requirePermission("articles.publish");
+  }
+
+  const [conflict] = await db
+    .select({ id: articles.id })
+    .from(articles)
+    .where(eq(articles.slug, data.slug))
+    .limit(1);
+
+  if (conflict && conflict.id !== id) {
     return {
-      ok: true,
-      message: "Article saved.",
-      redirect: `/admin/articles?msg=${encodeURIComponent("Article saved.")}`,
+      ok: false,
+      error: "That URL slug is already in use.",
+      issues: {
+        slug: "Choose a different slug.",
+      },
     };
   }
 
-  const [row] = await db
-    .insert(articles)
-    .values({
+  const file = formData.get("featuredImageFile");
+
+  const hasFile =
+    file instanceof File && file.size > 0;
+
+  const cover = formData.has("featuredImage")
+    ? data.featuredImage || null
+    : existing?.featuredImage ?? null;
+
+  if (
+    !hasFile &&
+    cover &&
+    cover !== existing?.featuredImage &&
+    !isAllowedExternalImageUrl(cover)
+  ) {
+    return {
+      ok: false,
+      error:
+        "Upload a cover or enter an external HTTPS URL.",
+    };
+  }
+
+  if (hasFile && file.size > MAX_IMAGE_BYTES) {
+    return {
+      ok: false,
+      error: "The cover exceeds 5 MiB.",
+    };
+  }
+
+  async function save(featuredImage: string | null) {
+    const now = new Date();
+
+    const values = {
       ...data,
       featuredImage,
-      authorId: user.id,
-      publishedAt: data.status === "published" ? new Date() : null,
-      updatedAt: new Date(),
-    })
-    .returning();
-  await auditLog(user, "article.create", "article", row.id, { title: data.title });
+      authorId: existing?.authorId ?? user.id,
+      updatedAt: now,
+      publishedAt:
+        existing?.publishedAt ??
+        (data.status === "published" ? now : null),
+    };
+
+    const [row] = existing
+      ? await db
+          .update(articles)
+          .set(values)
+          .where(
+            and(
+              eq(articles.id, existing.id),
+              eq(articles.updatedAt, existing.updatedAt),
+            ),
+          )
+          .returning({ id: articles.id })
+      : await db
+          .insert(articles)
+          .values(values)
+          .returning({ id: articles.id });
+
+    if (!row) {
+      throw new Error("Article changed during save");
+    }
+
+    return {
+      id: row.id,
+      featuredImage,
+    };
+  }
+
+  let saved: Awaited<ReturnType<typeof save>>;
+
+  try {
+    saved = hasFile
+      ? await uploadAndSaveImage(
+          "articles",
+          Buffer.from(await file.arrayBuffer()),
+          save,
+        )
+      : await save(cover);
+  } catch (error) {
+    console.error(
+      "[article] Save failed",
+      error instanceof Error ? error.name : "Unknown",
+    );
+
+    return {
+      ok: false,
+      error:
+        "Save failed. Refresh the article and check the cover format before retrying.",
+    };
+  }
+
+  if (
+    existing?.featuredImage &&
+    existing.featuredImage !== saved.featuredImage
+  ) {
+    try {
+      await deleteImage(
+        "articles",
+        existing.featuredImage,
+      );
+    } catch (error) {
+      console.error(
+        "[media] Previous cover cleanup failed",
+        error,
+      );
+    }
+  }
+
+  await auditLog(
+    user,
+    existing ? "article.update" : "article.create",
+    "article",
+    saved.id,
+    {
+      title: data.title,
+      status: data.status,
+    },
+  );
+
   revalidatePath("/admin/articles");
   revalidatePath("/news");
+  revalidatePath("/news/" + data.slug);
+
+  if (existing && existing.slug !== data.slug) {
+    revalidatePath("/news/" + existing.slug);
+  }
+
   return {
     ok: true,
-    message: "Article created.",
-    redirect: `/admin/articles?msg=${encodeURIComponent("Article created.")}`,
+    message: "Article saved.",
+    redirect: "/admin/articles?msg=Article+saved",
   };
 }
 
@@ -130,7 +220,10 @@ export async function setArticleStatusAction(
   articleId: string,
   status: "draft" | "published",
 ): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "articles.read",
+    "articles.publish",
+  );
   const existing = await db.query.articles.findFirst({
     where: eq(articles.id, articleId),
   });
@@ -157,7 +250,10 @@ export async function setArticleStatusAction(
 }
 
 export async function deleteArticleAction(articleId: string): Promise<void> {
-  const user = await requireUser();
+  const user = await requirePermission(
+    "articles.read",
+    "articles.delete",
+  );
   const existing = await db.query.articles.findFirst({
     where: eq(articles.id, articleId),
   });
@@ -165,12 +261,14 @@ export async function deleteArticleAction(articleId: string): Promise<void> {
 
   await db.delete(articles).where(eq(articles.id, articleId));
 
-  if (existing.featuredImage?.startsWith("/api/uploads/")) {
-    const name = existing.featuredImage.split("/").pop();
-    if (name) {
-      await fs
-        .unlink(path.join(process.cwd(), "uploads", "articles", name))
-        .catch(() => {});
+  if (existing.featuredImage) {
+    try {
+      await deleteImage("articles", existing.featuredImage);
+    } catch (error) {
+      console.error(
+        "[media] Failed to delete article image",
+        error,
+      );
     }
   }
 
